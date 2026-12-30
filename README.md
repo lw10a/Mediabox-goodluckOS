@@ -67,3 +67,9 @@ R36S klon konsolu (goodluckOS) için MP3 oynatıcı, PDF okuyucu ve MP4/MKV/AVI 
 [docs/KULLANIM_KILAVUZU.md](docs/KULLANIM_KILAVUZU.md) dosyasına bakın. Geliştiriciler için
 [ARCHITECTURE.md](ARCHITECTURE.md) ve [CONTRIBUTING.md](CONTRIBUTING.md) dosyaları var; lisans AGPL-3.0'dır
 ([LICENSE](LICENSE)).
+
+## Install (goodluckOS 0.2.1+)
+
+Build with the `build-mediabox` workflow, copy the downloaded `Mediabox-2.0.0.zip` to `HOME/apps`, then open System > App Installer. Delete any old `~/.local/share/applications/mediabox.puppy`.
+
+Themes: Select on the main menu. Images: /home/player/images. Music screen: Down = screen off (any key wakes), Up = sleep timer (15/30/60 min).

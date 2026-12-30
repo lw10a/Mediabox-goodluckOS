@@ -2,7 +2,7 @@ FROM debian:bookworm AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential git ca-certificates curl pkg-config binutils unzip zip python3 \
-      libsdl2-dev libsdl2-ttf-dev \
+      libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
@@ -31,14 +31,15 @@ RUN cd ffmpeg && ./configure --prefix=/build/ffout \
 
 RUN curl -fsSL -o dr_mp3.h https://raw.githubusercontent.com/mackron/dr_libs/master/dr_mp3.h
 
-COPY src/mediabox.c .
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-wqy-microhei
+COPY src/mediabox.c src/lang_cjk.h src/lang_eu.h ./
 RUN gcc -O2 -std=gnu11 -Wall -ffunction-sections -fdata-sections -o mediabox mediabox.c \
-      -Imupdf/include $(pkg-config --cflags sdl2 SDL2_ttf) \
+      -Imupdf/include $(pkg-config --cflags sdl2 SDL2_ttf SDL2_image) \
       -I/build/ffout/include \
       mupdf/build/release/libmupdf.a mupdf/build/release/libmupdf-third.a \
       /build/ffout/lib/libavformat.a /build/ffout/lib/libavcodec.a /build/ffout/lib/libswresample.a \
       /build/ffout/lib/libswscale.a /build/ffout/lib/libavutil.a \
-      $(pkg-config --libs sdl2 SDL2_ttf) -lm -lpthread -Wl,--gc-sections \
+      $(pkg-config --libs sdl2 SDL2_ttf SDL2_image) -lm -lpthread -Wl,--gc-sections \
     && strip mediabox \
     && echo "--- bagimliliklar ---" && readelf -d mediabox | grep NEEDED \
     && echo "--- en yuksek GLIBC ---" && (objdump -T mediabox | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1) \
@@ -46,3 +47,4 @@ RUN gcc -O2 -std=gnu11 -Wall -ffunction-sections -fdata-sections -o mediabox med
 
 FROM scratch AS out
 COPY --from=build /build/mediabox /mediabox
+COPY --from=build /usr/share/fonts/truetype/wqy/wqy-microhei.ttc /wqy-microhei.ttc

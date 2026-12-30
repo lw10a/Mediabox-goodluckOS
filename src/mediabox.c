@@ -22,6 +22,8 @@
 
 #define DR_MP3_IMPLEMENTATION
 #include "dr_mp3.h"
+#include <SDL_image.h>
+#include <glob.h>
 
 #include <dirent.h>
 #include <math.h>
@@ -39,6 +41,7 @@
 
 /* Ayni dosya goodluckOS'un puppy uygulamasinda kullaniliyor. */
 static const char *FONT_MAIN = "/usr/share/fonts/Inter_24pt-Medium.ttf";
+static const char *FONT_CJK  = "wqy-microhei.ttc";
 static const char *FONT_ALT  = "/home/player/ports/kennel/assets/fonts/Inter-Regular.ttf";
 static const char *PROG_DIR  = "/home/player/.config/mediabox";
 static const char *PROG_FILE = "/home/player/.config/mediabox/progress.tsv";
@@ -52,9 +55,9 @@ static const char *PAD_MAP =
     "rightstick:b12,leftx:a0,platform:Linux";
 
 /* ---------------------------------------------------------------- tipler */
-typedef enum { T_DIR, T_MP3, T_PDF, T_VID, T_CAT_MUSIC, T_CAT_BOOKS, T_CAT_VIDEO, T_CAT_LANG, T_CAT_HELP } EType;
+typedef enum { T_DIR, T_MP3, T_PDF, T_VID, T_CAT_MUSIC, T_CAT_BOOKS, T_CAT_VIDEO, T_CAT_LANG, T_CAT_HELP, T_IMG, T_CAT_IMG } EType;
 typedef struct { char name[256]; char path[MAXP]; EType type; } Entry;
-typedef enum { S_HOME, S_BROWSE, S_PLAYER, S_READER, S_VIDEO, S_HELP } Screen;
+typedef enum { S_HOME, S_BROWSE, S_PLAYER, S_READER, S_VIDEO, S_HELP, S_IMG } Screen;
 typedef enum { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_A, K_B, K_X, K_Y, K_L, K_R, K_L2, K_R2,
                K_START, K_SELECT } Key;
 
@@ -67,11 +70,11 @@ static int running = 1;
 static int dirty = 1;
 static Screen scr = S_HOME;
 
-static const SDL_Color C_BG   = {18, 19, 24, 255};
-static const SDL_Color C_TEXT = {236, 236, 242, 255};
-static const SDL_Color C_DIM  = {140, 143, 156, 255};
-static const SDL_Color C_ACC  = {88, 166, 255, 255};
-static const SDL_Color C_SEL  = {36, 56, 88, 255};
+static SDL_Color C_BG   = {18, 19, 24, 255};
+static SDL_Color C_TEXT = {236, 236, 242, 255};
+static SDL_Color C_DIM  = {140, 143, 156, 255};
+static SDL_Color C_ACC  = {88, 166, 255, 255};
+static SDL_Color C_SEL  = {36, 56, 88, 255};
 static const SDL_Color C_RED  = {232, 92, 92, 255};
 static const SDL_Color C_AMB  = {236, 178, 70, 255};
 
@@ -83,10 +86,13 @@ static int cat;                 /* 0 muzik, 1 kitaplar, 2 videolar */
 static char roots[2][MAXP]; static int nroots;
 static char msg[160];
 
-/* ---------------------------------------------------------------- dil (EN / TR) */
-typedef enum { L_EN, L_TR } Lang;
+/* ---------------------------------------------------------------- dil (EN / TR / JA / ZH) */
+typedef enum { L_EN, L_TR, L_JA, L_ZH, L_DE, L_FR, L_CS, L_PL, L_NL, L_RU, L_N } Lang;
 static Lang lang = L_EN;            /* varsayilan Ingilizce; secim settings.cfg'de saklanir */
 static int home_sel;
+static int theme;
+static Uint32 sleep_at; static int sleep_min;
+static void img_draw(void);
 
 enum {
     X_MUSIC, X_BOOKS, X_VIDEOS, X_LANGUAGE, X_HELP,
@@ -183,20 +189,29 @@ static const char *const STR[X_N][2] = {
                         "/home/player/music    /home/player/books    /home/player/videos"},
     [X_HELP_DIR_2]   = {"Same folder names on the external card: /media/external/...",
                         "Harici kartta aynı klasör adları: /media/external/..."},
-    [X_HELP_LANG]    = {"Y on the main menu switches between English and Turkish",
-                        "Ana menüde Y tuşu İngilizce ile Türkçe arasında geçiş yapar"},
+    [X_HELP_LANG]    = {"Y on the main menu changes the language",
+                        "Ana menüde Y tuşu dili değiştirir"},
 };
-#define TX(id) (STR[id][lang])
+#include "lang_cjk.h"
+#include "lang_eu.h"
+#define TX(id) (lang < L_JA ? STR[id][lang] : lang < L_DE ? CJK[id][lang - L_JA] : EU[id][lang - L_DE] ? EU[id][lang - L_DE] : STR[id][L_EN])
+static const char *const LCODE[L_N] = {"EN", "TR", "JA", "ZH", "DE", "FR", "CS", "PL", "NL", "RU"};
+static const char *const LNAME[L_N] = {"English", "Türkçe", "日本語", "中文", "Deutsch", "Français", "Čeština", "Polski", "Nederlands", "Русский"};
+static const char *const LKEY[L_N]  = {"en", "tr", "ja", "zh", "de", "fr", "cs", "pl", "nl", "ru"};
 
 static char mixer_name[64];          /* settings.cfg: mixer=NAME (bos: otomatik sec) */
 
+
+static void fonts_load(void);
 static void settings_load(void) {
     FILE *f = fopen(SET_FILE, "r");
     if (!f) return;
     char l[64];
     while (fgets(l, sizeof l, f)) {
-        if (strncmp(l, "lang=tr", 7) == 0) lang = L_TR;
-        else if (strncmp(l, "lang=en", 7) == 0) lang = L_EN;
+        if (strncmp(l, "lang=", 5) == 0) {
+            for (int i = 0; i < L_N; i++) if (strncmp(l + 5, LKEY[i], 2) == 0) lang = (Lang)i;
+        }
+        else if (strncmp(l, "theme=", 6) == 0) theme = atoi(l + 6);
         else if (strncmp(l, "mixer=", 6) == 0) {
             snprintf(mixer_name, sizeof mixer_name, "%s", l + 6);
             mixer_name[strcspn(mixer_name, "\r\n")] = 0;
@@ -209,13 +224,14 @@ static void settings_save(void) {
     mkdir(PROG_DIR, 0755);
     FILE *f = fopen(SET_FILE, "w");
     if (!f) return;
-    fprintf(f, "lang=%s\n", lang == L_TR ? "tr" : "en");
+    fprintf(f, "lang=%s\ntheme=%d\n", LKEY[lang], theme);
     if (mixer_name[0]) fprintf(f, "mixer=%s\n", mixer_name);
     fclose(f);
 }
 
 static void lang_toggle(void) {
-    lang = lang == L_EN ? L_TR : L_EN;
+    lang = (Lang)((lang + 1) % L_N);
+    fonts_load();
     settings_save();
     dirty = 1;
 }
@@ -243,6 +259,17 @@ static Uint32 tc_clock;
 static void tc_free(void) {
     for (int i = 0; i < TC_N; i++)
         if (tcache[i].t) { SDL_DestroyTexture(tcache[i].t); tcache[i].t = NULL; }
+}
+
+/* JA/ZH icin paketteki font (uygulama klasorunden calisir) */
+static void fonts_load(void) {
+    const char *ff = access(FONT_MAIN, R_OK) == 0 ? FONT_MAIN : FONT_ALT;
+    if ((lang == L_JA || lang == L_ZH) && access(FONT_CJK, R_OK) == 0) ff = FONT_CJK;
+    for (int i = 0; i < TC_N; i++) if (tcache[i].t) SDL_DestroyTexture(tcache[i].t);
+    memset(tcache, 0, sizeof tcache);
+    TTF_Font **f[4] = {&f_big, &f_mid, &f_small, &f_tiny};
+    const int sz[4] = {30, 22, 18, 14};
+    for (int i = 0; i < 4; i++) { if (*f[i]) TTF_CloseFont(*f[i]); *f[i] = TTF_OpenFont(ff, sz[i]); }
 }
 
 static void draw_text(TTF_Font *f, const char *s, int x, int y, SDL_Color c, int maxw) {
@@ -305,17 +332,18 @@ static const SDL_Color CC_VIDEO = {96, 200, 130, 255};
 static const SDL_Color CC_LANG  = {236, 178, 70, 255};
 static const SDL_Color CC_HELP  = {176, 140, 245, 255};
 static const SDL_Color C_DARK   = {14, 16, 24, 255};
-static const SDL_Color C_PILL   = {52, 58, 82, 255};
-static const SDL_Color C_KEY    = {70, 77, 104, 255};
-static const SDL_Color C_CARD   = {28, 31, 46, 255};
+static SDL_Color C_PILL   = {52, 58, 82, 255};
+static SDL_Color C_KEY    = {70, 77, 104, 255};
+static SDL_Color C_CARD   = {28, 31, 46, 255};
 
 static SDL_Texture *bg_tex;
 
+static int bg_c[6] = {26, 30, 50, 12, 13, 21};
 static void bg_init(void) {
     Uint32 px[H];
     for (int y = 0; y < H; y++) {
         double t = (double)y / (H - 1);
-        int r = (int)(26 + (12 - 26) * t), g = (int)(30 + (13 - 30) * t), b = (int)(50 + (21 - 50) * t);
+        int r = (int)(bg_c[0] + (bg_c[3] - bg_c[0]) * t), g = (int)(bg_c[1] + (bg_c[4] - bg_c[1]) * t), b = (int)(bg_c[2] + (bg_c[5] - bg_c[2]) * t);
         px[y] = 0xFF000000u | ((Uint32)r << 16) | ((Uint32)g << 8) | (Uint32)b;
     }
     bg_tex = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 1, H);
@@ -529,9 +557,9 @@ static int cmp_ent(const void *a, const void *b) {
 }
 
 static void show_home(void) {
-    static const EType items[] = {T_CAT_MUSIC, T_CAT_BOOKS, T_CAT_VIDEO, T_CAT_LANG, T_CAT_HELP};
+    static const EType items[] = {T_CAT_MUSIC, T_CAT_BOOKS, T_CAT_VIDEO, T_CAT_IMG, T_CAT_LANG, T_CAT_HELP};
     ents_clear();
-    for (int i = 0; i < 5; i++) { Entry *e = ents_add(); e->type = items[i]; }
+    for (int i = 0; i < 6; i++) { Entry *e = ents_add(); e->type = items[i]; }
     sel = home_sel < 5 ? home_sel : 0;
     cwd[0] = 0;
     scr = S_HOME;
@@ -552,6 +580,7 @@ static void enter_dir(const char *path) {
         else if (cat == 0 && has_ext(de->d_name, ".mp3")) t = T_MP3;
         else if ((cat == 0 || cat == 2) && is_video_name(de->d_name)) t = T_VID;
         else if (cat == 1 && has_ext(de->d_name, ".pdf")) t = T_PDF;
+        else if (cat == 3 && (has_ext(de->d_name, ".jpg") || has_ext(de->d_name, ".jpeg") || has_ext(de->d_name, ".png") || has_ext(de->d_name, ".bmp") || has_ext(de->d_name, ".gif"))) t = T_IMG;
         else continue;
         Entry *e = ents_add();
         snprintf(e->name, sizeof e->name, "%s", de->d_name);
@@ -581,17 +610,18 @@ static void open_category(int c) {
     static const char *rm[2] = {"/home/player/music", "/media/external/music"};
     static const char *rb[2] = {"/home/player/books", "/media/external/books"};
     static const char *rv[2] = {"/home/player/videos", "/media/external/videos"};
+    static const char *ri[2] = {"/home/player/images", "/media/external/images"};
     cat = c;
     nroots = 0;
     msg[0] = 0;
     for (int i = 0; i < 2; i++) {
-        const char *p = c == 0 ? rm[i] : c == 1 ? rb[i] : rv[i];
+        const char *p = c == 0 ? rm[i] : c == 1 ? rb[i] : c == 2 ? rv[i] : ri[i];
         if (is_dir(p)) snprintf(roots[nroots++], MAXP, "%s", p);
     }
     scr = S_BROWSE;
     if (nroots == 0) {
         ents_clear(); cwd[0] = 0;
-        snprintf(msg, sizeof msg, TX(X_NO_FOLDER), c == 0 ? rm[0] : c == 1 ? rb[0] : rv[0]);
+        snprintf(msg, sizeof msg, TX(X_NO_FOLDER), c == 0 ? rm[0] : c == 1 ? rb[0] : c == 2 ? rv[0] : ri[0]);
     } else if (nroots == 1) enter_dir(roots[0]);
     else show_roots();
 }
@@ -1800,7 +1830,8 @@ static void v_draw(void) {
 
 /* ---------------------------------------------------------------- cizim: ekranlar */
 #define ROW_H 40
-#define HOME_H 66
+#define HOME_H 56
+static const char *const IMG_T[L_N] = {"Images", "Resimler", "画像", "图片", "Bilder", "Images", "Obrázky", "Obrazy", "Afbeeldingen", "Картинки"};
 #define LIST_Y 62
 
 static SDL_Color cat_color(void) { return cat == 0 ? CC_MUSIC : cat == 1 ? CC_BOOKS : CC_VIDEO; }
@@ -1874,8 +1905,9 @@ static void home_info(EType t, const char **title, const char **sub, SDL_Color *
     switch (t) {
     case T_CAT_MUSIC: *title = TX(X_MUSIC);  *sub = TX(X_SUB_MUSIC);  *col = CC_MUSIC; break;
     case T_CAT_BOOKS: *title = TX(X_BOOKS);  *sub = TX(X_SUB_BOOKS);  *col = CC_BOOKS; break;
+    case T_CAT_IMG: *title = IMG_T[lang]; *sub = "JPG / PNG / GIF / BMP"; *col = CC_HELP; break;
     case T_CAT_VIDEO: *title = TX(X_VIDEOS); *sub = TX(X_SUB_VIDEOS); *col = CC_VIDEO; break;
-    case T_CAT_LANG:  *title = TX(X_LANGUAGE); *sub = lang == L_EN ? "English" : "Türkçe"; *col = CC_LANG; break;
+    case T_CAT_LANG:  *title = TX(X_LANGUAGE); *sub = LNAME[lang]; *col = CC_LANG; break;
     default:          *title = TX(X_HELP);   *sub = TX(X_SUB_HELP);   *col = CC_HELP; break;
     }
 }
@@ -1887,7 +1919,7 @@ static void draw_home(void) {
     draw_text_right(f_small, "MP3  ·  MP4  ·  PDF", W - 24, 20, C_DIM);
     fill(20, 52, W - 40, 1, C_DIM, 70);
     for (int i = 0; i < nent; i++) {
-        int x = 20, y = LIST_Y + i * HOME_H, w = W - 40, h = 60, on = i == sel;
+        int x = 20, y = LIST_Y + i * HOME_H, w = W - 40, h = 52, on = i == sel;
         const char *title, *sub;
         SDL_Color col;
         home_info(ents[i].type, &title, &sub, &col);
@@ -1902,13 +1934,14 @@ static void draw_home(void) {
         switch (ents[i].type) {
         case T_CAT_MUSIC: icon_note(cx, cy + 1, 14, C_DARK); break;
         case T_CAT_BOOKS: icon_book(cx, cy, 13, C_DARK); break;
+        case T_CAT_IMG: draw_text_center(f_small, "IMG", cx, cy - 12, C_DARK, 0); break;
         case T_CAT_VIDEO: icon_video(cx, cy, 15, C_DARK, col); break;
-        case T_CAT_LANG:  draw_text_center(f_small, lang == L_EN ? "EN" : "TR", cx, cy - 12, C_DARK, 0); break;
+        case T_CAT_LANG:  draw_text_center(f_small, LCODE[lang], cx, cy - 12, C_DARK, 0); break;
         default:          draw_text_center(f_mid, "?", cx, cy - 15, C_DARK, 0); break;
         }
         draw_text(f_mid, title, x + 70, y + 6, C_TEXT, w - 150);
         draw_text(f_tiny, sub, x + 70, y + 35, C_DIM, w - 150);
-        if (ents[i].type == T_CAT_LANG) pill(x + w - 14, y + 19, lang == L_EN ? "EN  >  TR" : "TR  >  EN", C_PILL, C_TEXT);
+        if (ents[i].type == T_CAT_LANG) { char lp[16]; snprintf(lp, sizeof lp, "%s  >  %s", LCODE[lang], LCODE[(lang + 1) % L_N]); pill(x + w - 14, y + 19, lp, C_PILL, C_TEXT); }
         else if (on) icon_play(x + w - 26, y + 30, 7, col);
     }
     if (np_visible()) draw_now_playing_bar();
@@ -1991,6 +2024,7 @@ static void draw_help(void) {
 }
 
 static void draw_player(void) {
+    if (sleep_at) { char z[24]; snprintf(z, sizeof z, "Zz %d'", sleep_min); draw_text(f_small, z, 20, 50, C_DIM, 0); }
     draw_bg();
     draw_header(TX(X_NOW_PLAYING), CC_MUSIC);
     if (!pl_n || !playing()) {
@@ -2051,6 +2085,7 @@ static void draw_player(void) {
 }
 
 static void draw_screen(void) {
+    if (scr == S_IMG) { img_draw(); SDL_RenderPresent(R); return; }
     switch (scr) {
     case S_HOME:   draw_home(); break;
     case S_BROWSE: draw_browse(); break;
@@ -2071,6 +2106,99 @@ static void list_move(int d) {
     if (sel >= nent) sel = 0;
 }
 
+/* ---------------- tema, ekran kapatma, zamanlayici, devam, resim */
+static void apply_theme(void) {
+    static const struct { int bg[6]; SDL_Color text, dim, acc, sel, card, pill, key; } T[5] = {
+        {{26,30,50,12,13,21}, {236,236,242,255}, {140,143,156,255}, {88,166,255,255}, {36,56,88,255}, {28,31,46,255}, {52,58,82,255}, {70,77,104,255}},
+        {{76,88,68,48,56,42}, {222,226,214,255}, {160,170,148,255}, {240,150,40,255}, {110,90,40,255}, {62,72,54,255}, {90,102,78,255}, {110,124,96,255}},
+        {{0,0,0,0,0,0}, {235,235,235,255}, {130,130,130,255}, {88,166,255,255}, {30,44,68,255}, {14,14,14,255}, {34,34,34,255}, {52,52,52,255}},
+        {{244,245,248,222,225,232}, {24,26,34,255}, {90,94,108,255}, {20,100,210,255}, {178,208,250,255}, {255,255,255,255}, {208,212,224,255}, {188,194,210,255}},
+        {{0,0,0,0,0,0}, {255,255,255,255}, {220,220,220,255}, {255,230,0,255}, {0,70,160,255}, {20,20,20,255}, {60,60,60,255}, {90,90,90,255}},
+    };
+    if (theme < 0 || theme > 4) theme = 0;
+    memcpy(bg_c, T[theme].bg, sizeof bg_c);
+    C_TEXT = T[theme].text; C_DIM = T[theme].dim; C_ACC = T[theme].acc; C_SEL = T[theme].sel;
+    C_CARD = T[theme].card; C_PILL = T[theme].pill; C_KEY = T[theme].key;
+    if (bg_tex) SDL_DestroyTexture(bg_tex);
+    bg_init();
+}
+
+static int bl_saved = -1;
+static void screen_set(int on) {
+    glob_t g;
+    if (glob("/sys/class/backlight/*/brightness", 0, NULL, &g) != 0) return;
+    FILE *f;
+    if (!on && bl_saved < 0 && (f = fopen(g.gl_pathv[0], "r"))) { if (fscanf(f, "%d", &bl_saved) != 1) bl_saved = -1; fclose(f); }
+    if (bl_saved >= 0 && (f = fopen(g.gl_pathv[0], "w"))) { fprintf(f, "%d", on ? bl_saved : 0); fclose(f); if (on) bl_saved = -1; }
+    globfree(&g);
+}
+
+#define MUS_FILE "/home/player/.config/mediabox/music.txt"
+static void music_save(void) {
+    if (!mp3_open || pl_i >= pl_n) return;
+    mkdir(PROG_DIR, 0755);
+    FILE *f = fopen(MUS_FILE, "w");
+    if (!f) return;
+    unsigned long long pos = cur_frames + rate * 5ULL < total_frames ? cur_frames : 0;
+    fprintf(f, "%llu\t%s\n", pos, pl[pl_i]); fclose(f);
+}
+static void music_resume(void) {
+    FILE *f = fopen(MUS_FILE, "r");
+    if (!f) return;
+    unsigned long long pos = 0; char path[MAXP] = "", line[MAXP + 32];
+    if (fgets(line, sizeof line, f)) {
+        char *t = strchr(line, '\t');
+        if (t) { pos = strtoull(line, NULL, 10); snprintf(path, sizeof path, "%s", t + 1); path[strcspn(path, "\n")] = 0; }
+    }
+    fclose(f);
+    if (pos && mp3_open && pl_i < pl_n && !strcmp(path, pl[pl_i]) && adev) {
+        SDL_LockAudioDevice(adev);
+        if (drmp3_seek_to_pcm_frame(&mp3, pos)) cur_frames = pos;
+        SDL_UnlockAudioDevice(adev);
+    }
+}
+
+static SDL_Texture *img_tex; static int img_w, img_h, img_z = 1, img_x, img_y;
+static int img_open(int i) {
+    SDL_Surface *a = IMG_Load(ents[i].path);
+    if (!a) return 0;
+    SDL_Surface *c = SDL_ConvertSurfaceFormat(a, SDL_PIXELFORMAT_ARGB8888, 0);
+    SDL_FreeSurface(a);
+    if (c && (c->w > 2048 || c->h > 2048)) {
+        double k = 2048.0 / (c->w > c->h ? c->w : c->h);
+        SDL_Surface *d = SDL_CreateRGBSurfaceWithFormat(0, (int)(c->w * k) + 1, (int)(c->h * k) + 1, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (d) { SDL_BlitScaled(c, NULL, d, NULL); SDL_FreeSurface(c); c = d; }
+    }
+    if (!c) return 0;
+    if (img_tex) SDL_DestroyTexture(img_tex);
+    img_tex = SDL_CreateTextureFromSurface(R, c);
+    img_w = c->w; img_h = c->h; img_z = 1; img_x = img_y = 0; sel = i;
+    SDL_FreeSurface(c);
+    return img_tex != NULL;
+}
+static void img_key(Key k) {
+    if (k == K_B) { scr = S_BROWSE; return; }
+    if (k == K_A) { img_z = img_z >= 4 ? 1 : img_z * 2; img_x = img_y = 0; }
+    if (k == K_LEFT) img_x += 80;
+    if (k == K_RIGHT) img_x -= 80;
+    if (k == K_UP) img_y += 80;
+    if (k == K_DOWN) img_y -= 80;
+    if (k == K_L || k == K_R) {
+        int d = k == K_R ? 1 : -1, i = sel;
+        for (int n = 0; n < nent; n++) { i = (i + d + nent) % nent; if (ents[i].type == T_IMG && img_open(i)) break; }
+    }
+}
+static void img_draw(void) {
+    double fx = (double)W / img_w, fy = (double)H / img_h, k = (fx < fy ? fx : fy) * img_z;
+    int w = (int)(img_w * k), h = (int)(img_h * k);
+    int mx = w > W ? (w - W) / 2 : 0, my = h > H ? (h - H) / 2 : 0;
+    img_x = img_x > mx ? mx : img_x < -mx ? -mx : img_x;
+    img_y = img_y > my ? my : img_y < -my ? -my : img_y;
+    SDL_Rect d = {(W - w) / 2 + img_x, (H - h) / 2 + img_y, w, h};
+    fill(0, 0, W, H, (SDL_Color){0, 0, 0, 255}, 255);
+    SDL_RenderCopy(R, img_tex, NULL, &d);
+}
+
 static void list_activate(void) {
     if (nent == 0) return;
     Entry *e = &ents[sel];
@@ -2080,16 +2208,20 @@ static void list_activate(void) {
     case T_CAT_BOOKS: open_category(1); break;
     case T_CAT_VIDEO: open_category(2); break;
     case T_CAT_LANG: lang_toggle(); break;
+    case T_CAT_IMG: open_category(3); break;
+    case T_IMG: if (img_open(sel)) scr = S_IMG; break;
     case T_CAT_HELP: scr = S_HELP; break;
     case T_VID: v_open(e->path); break;
     case T_DIR: { char p[MAXP]; snprintf(p, sizeof p, "%s", e->path); enter_dir(p); break; }
-    case T_MP3: playlist_from_browser(sel); if (playing() || play_err[0]) { player_from = S_BROWSE; scr = S_PLAYER; } break;
+    case T_MP3: playlist_from_browser(sel); music_resume(); if (playing() || play_err[0]) { player_from = S_BROWSE; scr = S_PLAYER; } break;
     case T_PDF: { char p[MAXP]; snprintf(p, sizeof p, "%s", e->path); reader_open(p); break; }
     }
 }
 
 static void handle_key(Key k) {
     dirty = 1;
+    if (bl_saved >= 0) { screen_set(1); return; }
+    if (scr == S_IMG) { img_key(k); return; }
     if (scr == S_HELP) { if (k == K_B || k == K_A || k == K_START) scr = S_HOME; return; }
     if (scr == S_READER) { reader_key(k); return; }
     if (scr == S_VIDEO) { v_key(k); return; }
@@ -2106,7 +2238,12 @@ static void handle_key(Key k) {
         case K_R: track_step(1, 0); break;
         case K_X: shuffle = !shuffle; break;
         case K_Y: repeat_mode = (repeat_mode + 1) % 3; break;
-        case K_SELECT: track_close(); pl_free(); scr = player_from; break;
+        case K_DOWN: screen_set(0); break;
+        case K_UP:
+            sleep_min = sleep_min >= 60 ? 0 : sleep_min == 30 ? 60 : sleep_min + 15;
+            sleep_at = sleep_min ? SDL_GetTicks() + sleep_min * 60000u : 0;
+            break;
+        case K_SELECT: music_save(); sleep_at = 0; sleep_min = 0; track_close(); pl_free(); scr = player_from; break;
         case K_B: scr = player_from; break;
         default: break;
         }
@@ -2122,6 +2259,7 @@ static void handle_key(Key k) {
     case K_B: if (scr == S_HOME) running = 0; else go_up(); break;
     case K_START: if (playing() || pl_n) { player_from = scr; scr = S_PLAYER; } break;
     case K_Y: if (scr == S_HOME) lang_toggle(); break;
+    case K_SELECT: if (scr == S_HOME) { theme = (theme + 1) % 5; apply_theme(); settings_save(); } break;
     default: break;
     }
 }
@@ -2219,21 +2357,18 @@ int main(void) {
     SDL_GameControllerAddMapping(PAD_MAP);
     open_pad();
 
-    const char *ff = access(FONT_MAIN, R_OK) == 0 ? FONT_MAIN : FONT_ALT;
-    f_big   = TTF_OpenFont(ff, 30);
-    f_mid   = TTF_OpenFont(ff, 22);
-    f_small = TTF_OpenFont(ff, 18);
-    f_tiny  = TTF_OpenFont(ff, 14);
-    if (!f_big || !f_mid || !f_small || !f_tiny) { fprintf(stderr, "font yuklenemedi: %s\n", ff); return 1; }
-
     prog_load();
     settings_load();
+    apply_theme();
+    fonts_load();
+    if (!f_big || !f_mid || !f_small || !f_tiny) { fprintf(stderr, "font yuklenemedi\n"); return 1; }
     vprog_load();
     show_home();
 
     int held = 0;
     Uint32 next_rep = 0, last_tick = 0;
     while (running) {
+        if (sleep_at && SDL_TICKS_PASSED(SDL_GetTicks(), sleep_at)) { sleep_at = 0; sleep_min = 0; if (adev) { a_paused = 1; SDL_PauseAudioDevice(adev, 1); } music_save(); screen_set(1); dirty = 1; }
         SDL_Event ev;
         int timeout = scr == S_VIDEO ? 5 : (held ? 20 : 250);
         if (SDL_WaitEventTimeout(&ev, timeout)) {
@@ -2265,7 +2400,7 @@ int main(void) {
 
     if (scr == S_VIDEO && v_open_ok) v_save_pos();
     v_close();
-    track_close();
+    music_save(); track_close();
     pl_free();
     reader_close();
     free(ents);
@@ -2276,6 +2411,7 @@ int main(void) {
     TTF_Quit();
     SDL_DestroyRenderer(R);
     SDL_DestroyWindow(win);
+    screen_set(1);
     SDL_Quit();
     return 0;
 }

@@ -1,0 +1,4 @@
+NAME=Mediabox
+VERSION=2.0.0
+ICON=icon.png
+COMMAND=./mediabox
