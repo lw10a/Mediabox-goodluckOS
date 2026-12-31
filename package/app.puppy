@@ -1,4 +1,6 @@
+[ENTRY]
 NAME=Mediabox
-VERSION=2.0.0
-ICON=icon.png
+DESCRIPTION=Music, books, videos and images
 COMMAND=./mediabox
+ICON=icon.png
+VERSION=2.0.0
