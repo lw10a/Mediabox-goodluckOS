@@ -93,13 +93,19 @@ static int home_sel;
 static int theme;
 static int mus_vol = 100, fn_solo;
 static int sysvol_get(void);
-static Uint32 sleep_at; static int sleep_min;
 static void img_draw(void);
 static void set_draw(void);
 static int set_row;
+static const char *const SCR_T[L_N] = {"Screen off", "Ekran kapat", "画面オフ", "关屏", "Bildschirm aus", "Écran éteint", "Zhasnout", "Ekran wył.", "Scherm uit", "Выкл. экран"};
+static const char *const SEL_T[L_N] = {"Select", "Seç", "選択", "选择", "Wählen", "Choisir", "Vybrat", "Wybierz", "Kiezen", "Выбор"};
+static const char *const CHG_T[L_N] = {"Change", "Değiştir", "変更", "更改", "Ändern", "Modifier", "Změnit", "Zmień", "Wijzigen", "Изменить"};
+static const char *const YES_T[L_N] = {"Yes", "Evet", "はい", "是", "Ja", "Oui", "Ano", "Tak", "Ja", "Да"};
+static const char *const NO_T[L_N] = {"No", "Hayır", "いいえ", "否", "Nein", "Non", "Ne", "Nie", "Nee", "Нет"};
+static const char *const PAN_T[L_N] = {"Move", "Kaydır", "移動", "移动", "Bewegen", "Déplacer", "Posun", "Przesuń", "Schuiven", "Сдвиг"};
+
 static void ask_draw(void);
 static const char *const ASK_T[L_N] = {"Media folders are missing. Create them?", "Medya klasörleri yok. Oluşturulsun mu?", "メディアフォルダがありません。作成しますか?", "缺少媒体文件夹，是否创建？", "Medienordner fehlen. Erstellen?", "Dossiers absents. Les créer ?", "Chybí složky médií. Vytvořit?", "Brak folderów. Utworzyć?", "Mediamappen ontbreken. Aanmaken?", "Нет папок для медиа. Создать?"};
-static const char *const H_MUS[L_N] = {"Music: ^ v volume · Fn screen off · L2 timer", "Müzik: ^ v ses · Fn ekran kapat · L2 zamanlayıcı", "音楽: ^ v 音量 · Fn 画面オフ · L2 タイマー", "音乐: ^ v 音量 · Fn 关屏 · L2 定时", "Musik: ^ v Lautstärke · Fn Bildschirm aus · L2 Timer", "Musique : ^ v volume · Fn écran éteint · L2 minuterie", "Hudba: ^ v hlasitost · Fn zhasnout · L2 časovač", "Muzyka: ^ v głośność · Fn ekran wył. · L2 timer", "Muziek: ^ v volume · Fn scherm uit · L2 timer", "Музыка: ^ v громкость · Fn экран · L2 таймер"};
+static const char *const H_MUS[L_N] = {"Music: ^ v volume · Fn screen off", "Müzik: ^ v ses · Fn ekran kapat", "音楽: ^ v 音量 · Fn 画面オフ", "音乐: ^ v 音量 · Fn 关屏", "Musik: ^ v Lautstärke · Fn Bildschirm aus", "Musique : ^ v volume · Fn écran éteint", "Hudba: ^ v hlasitost · Fn zhasnout", "Muzyka: ^ v głośność · Fn ekran wył.", "Muziek: ^ v volume · Fn scherm uit", "Музыка: ^ v громкость · Fn экран"};
 static const char *const IMG_ERR[L_N] = {"Cannot open image", "Resim açılamadı", "画像を開けません", "无法打开图片", "Bild nicht lesbar", "Image illisible", "Obrázek nelze otevřít", "Nie można otworzyć obrazu", "Kan afbeelding niet openen", "Не удалось открыть"};
 
 static const char *const THN[5] = {"Blue", "Retro Green", "AMOLED", "Light", "Contrast"};
@@ -454,7 +460,7 @@ static void draw_hints(const char *const *kv, int n) {
         kw[i] = text_w(f_tiny, kv[2 * i]) + 14;
         if (kw[i] < 24) kw[i] = 24;
         wid[i] = kw[i] + 6 + text_w(f_tiny, kv[2 * i + 1]) + 18;
-        if (x + wid[i] - 18 > W - 20 && x > 20 && row < 1) { row++; x = 20; }
+        if (x + wid[i] - 18 > W - 20 && x > 20 && row < 2) { row++; x = 20; }
         rowi[i] = row; rx[i] = x; x += wid[i];
     }
     int rows = row + 1;
@@ -2031,10 +2037,9 @@ static void draw_help(void) {
 }
 
 static void draw_player(void) {
-    { int v = sysvol_get(); char t[32]; snprintf(t, sizeof t, "%s %d%%", TX(X_VOL), v >= 0 ? v : mus_vol); draw_text_right(f_small, t, W - 24, 56, C_DIM); }
-    if (sleep_at) { char z[24]; snprintf(z, sizeof z, "Zz %d'", sleep_min); draw_text(f_small, z, 20, 50, C_DIM, 0); }
     draw_bg();
     draw_header(TX(X_NOW_PLAYING), CC_MUSIC);
+    { int v = sysvol_get(); char vt[32]; snprintf(vt, sizeof vt, "%s %d%%", TX(X_VOL), v >= 0 ? v : mus_vol); draw_text_right(f_small, vt, W - 24, 56, C_TEXT); }
     if (!pl_n || !playing()) {
         draw_text_center(f_mid, play_err[0] ? play_err : TX(X_NOTHING), W / 2, 200, C_DIM, W - 60);
         const char *k[2] = {"B", TX(X_H_BACK)};
@@ -2081,15 +2086,16 @@ static void draw_player(void) {
     draw_text(f_small, a, bx, by + 20, C_TEXT, 0);
     if (tot > 0) draw_text_right(f_small, b, bx + bw, by + 20, C_DIM);
 
-    int cy = 384;
+    int cy = 362;
     icon_prev(W / 2 - 96, cy, 13, C_TEXT);
     fill_circle(W / 2, cy, 32, CC_MUSIC, 255);
     if (a_paused) icon_play(W / 2 + 2, cy, 14, C_DARK); else icon_pause(W / 2, cy, 13, C_DARK);
     icon_next(W / 2 + 96, cy, 13, C_TEXT);
 
-    const char *k[14] = {"A", TX(X_H_PAUSE), "< >", TX(X_H_SEEK), "L/R", TX(X_H_TRACK),
+    const char *k[18] = {"^ v", TX(X_VOL), "Fn", SCR_T[lang],
+                         "A", TX(X_H_PAUSE), "< >", TX(X_H_SEEK), "L/R", TX(X_H_TRACK),
                          "X", TX(X_SHUFFLE), "Y", TX(X_REPEAT), "Select", TX(X_H_STOP), "B", TX(X_H_BACK)};
-    draw_hints(k, 7);
+    draw_hints(k, 9);
 }
 
 static void draw_screen(void) {
@@ -2231,7 +2237,8 @@ static void img_draw(void) {
         SDL_Color wh = {255, 255, 255, 255};
         draw_text(f_small, nm ? nm + 1 : ents[sel].path, 12, 6, wh, W - 180);
         draw_text_right(f_small, t, W - 12, 6, wh);
-        draw_text(f_tiny, "L/R < >    A / L2 / R2  zoom    X fit / fill    Y info    B", 12, H - 26, wh, W - 24);
+        char h[200]; snprintf(h, sizeof h, "L/R < >   A L2 R2 zoom   D-pad %s   X %s/%s   Y info   B %s", PAN_T[lang], TX(X_FIT), TX(X_FILL), TX(X_H_BACK));
+        draw_text(f_tiny, h, 12, H - 26, wh, W - 24);
     }
 }
 
@@ -2257,8 +2264,8 @@ static void set_draw(void) {
     }
     const SDL_Color sw[5] = {CC_MUSIC, CC_BOOKS, CC_VIDEO, CC_LANG, CC_HELP};
     for (int i = 0; i < 5; i++) fill_circle(W / 2 - 80 + i * 40, 260, 13, sw[i], 255);
-    const char *k[2] = {"B", TX(X_H_BACK)};
-    draw_hints(k, 1);
+    const char *k[6] = {"^ v", SEL_T[lang], "< >", CHG_T[lang], "B", TX(X_H_BACK)};
+    draw_hints(k, 3);
 }
 
 static void mus_vol_step(int d) {
@@ -2279,7 +2286,7 @@ static void ask_draw(void) {
     draw_header("mediabox", C_ACC);
     draw_text_center(f_mid, ASK_T[lang], W / 2, 150, C_TEXT, W - 40);
     draw_text_center(f_small, "/home/player/  music · videos · books · pictures", W / 2, 200, C_DIM, W - 40);
-    const char *k[4] = {"A", TX(X_ON), "B", TX(X_OFF)};
+    const char *k[4] = {"A", YES_T[lang], "B", NO_T[lang]};
     draw_hints(k, 2);
 }
 static void ask_key(Key k) {
@@ -2330,11 +2337,7 @@ static void handle_key(Key k) {
         case K_FN: screen_set(0); break;
         case K_UP: mus_vol_step(1); break;
         case K_DOWN: mus_vol_step(-1); break;
-        case K_L2:
-            sleep_min = sleep_min >= 60 ? 0 : sleep_min == 30 ? 60 : sleep_min + 15;
-            sleep_at = sleep_min ? SDL_GetTicks() + sleep_min * 60000u : 0;
-            break;
-        case K_SELECT: music_save(); sleep_at = 0; sleep_min = 0; track_close(); pl_free(); scr = player_from; break;
+        case K_SELECT: music_save(); track_close(); pl_free(); scr = player_from; break;
         case K_B: scr = player_from; break;
         default: break;
         }
@@ -2462,7 +2465,6 @@ int main(void) {
     Uint32 next_rep = 0, last_tick = 0;
     if (dirs_missing()) scr = S_ASK;
     while (running) {
-        if (sleep_at && SDL_TICKS_PASSED(SDL_GetTicks(), sleep_at)) { sleep_at = 0; sleep_min = 0; if (adev) { a_paused = 1; SDL_PauseAudioDevice(adev, 1); } music_save(); screen_set(1); dirty = 1; }
         SDL_Event ev;
         int timeout = scr == S_VIDEO ? 5 : (held ? 20 : 250);
         if (SDL_WaitEventTimeout(&ev, timeout)) {
