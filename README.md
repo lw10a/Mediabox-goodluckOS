@@ -72,4 +72,4 @@ R36S klon konsolu (goodluckOS) için MP3 oynatıcı, PDF okuyucu ve MP4/MKV/AVI 
 
 Build with the `build-mediabox` workflow, copy the downloaded `Mediabox-2.0.0.zip` to `HOME/apps`, then open System > App Installer. Delete any old `~/.local/share/applications/mediabox.puppy`.
 
-Themes: Select on the main menu. Images: /home/player/images. Music screen: Down = screen off (any key wakes), Up = sleep timer (15/30/60 min).
+Theme and language: Settings. Folders (created on request): music, videos, books, pictures. Music: Up/Down volume, Fn screen off, L2 sleep timer. Pictures: A/L2/R2 zoom, X fit/fill, Y info, L/R previous/next.
