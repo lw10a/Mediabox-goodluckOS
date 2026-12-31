@@ -2089,8 +2089,8 @@ static void draw_player(void) {
 }
 
 static void draw_screen(void) {
-    if (scr == S_IMG) { img_draw(); SDL_RenderPresent(R); return; }
-    if (scr == S_SET) { set_draw(); SDL_RenderPresent(R); return; }
+    if (scr == S_IMG) { img_draw(); return; }
+    if (scr == S_SET) { set_draw(); return; }
     switch (scr) {
     case S_HOME:   draw_home(); break;
     case S_BROWSE: draw_browse(); break;
