@@ -16,10 +16,11 @@ jobs:
           context: .
           platforms: linux/arm/v7
           target: out
-          outputs: type=local,dest=dist
+          outputs: type=local,dest=package/Mediabox
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - run: mv package/app.puppy package/icon.png package/Mediabox/
       - uses: actions/upload-artifact@v4
         with:
-          name: mediabox-armhf
-          path: dist/
+          name: Mediabox-2.0.0
+          path: package/
