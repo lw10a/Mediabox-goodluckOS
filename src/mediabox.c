@@ -57,7 +57,7 @@ static const char *PAD_MAP =
 /* ---------------------------------------------------------------- tipler */
 typedef enum { T_DIR, T_MP3, T_PDF, T_VID, T_CAT_MUSIC, T_CAT_BOOKS, T_CAT_VIDEO, T_CAT_LANG, T_CAT_HELP, T_IMG, T_CAT_IMG } EType;
 typedef struct { char name[256]; char path[MAXP]; EType type; } Entry;
-typedef enum { S_HOME, S_BROWSE, S_PLAYER, S_READER, S_VIDEO, S_HELP, S_IMG } Screen;
+typedef enum { S_HOME, S_BROWSE, S_PLAYER, S_READER, S_VIDEO, S_HELP, S_IMG, S_SET } Screen;
 typedef enum { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_A, K_B, K_X, K_Y, K_L, K_R, K_L2, K_R2,
                K_START, K_SELECT } Key;
 
@@ -93,6 +93,11 @@ static int home_sel;
 static int theme;
 static Uint32 sleep_at; static int sleep_min;
 static void img_draw(void);
+static void set_draw(void);
+static int set_row;
+static const char *const THN[5] = {"Blue", "Retro Green", "AMOLED", "Light", "Contrast"};
+static const char *const SET_T[L_N] = {"Settings", "Ayarlar", "設定", "设置", "Einstellungen", "Réglages", "Nastavení", "Ustawienia", "Instellingen", "Настройки"};
+static const char *const THEME_T[L_N] = {"Theme", "Tema", "テーマ", "主题", "Design", "Thème", "Motiv", "Motyw", "Thema", "Тема"};
 
 enum {
     X_MUSIC, X_BOOKS, X_VIDEOS, X_LANGUAGE, X_HELP,
@@ -326,12 +331,12 @@ static void draw_text_right(TTF_Font *f, const char *s, int xr, int y, SDL_Color
 }
 
 /* ---------------------------------------------------------------- cizim ilkelleri */
-static const SDL_Color CC_MUSIC = {88, 166, 255, 255};
-static const SDL_Color CC_BOOKS = {240, 112, 128, 255};
-static const SDL_Color CC_VIDEO = {96, 200, 130, 255};
-static const SDL_Color CC_LANG  = {236, 178, 70, 255};
-static const SDL_Color CC_HELP  = {176, 140, 245, 255};
-static const SDL_Color C_DARK   = {14, 16, 24, 255};
+static SDL_Color CC_MUSIC = {88, 166, 255, 255};
+static SDL_Color CC_BOOKS = {240, 112, 128, 255};
+static SDL_Color CC_VIDEO = {96, 200, 130, 255};
+static SDL_Color CC_LANG  = {236, 178, 70, 255};
+static SDL_Color CC_HELP  = {176, 140, 245, 255};
+static SDL_Color C_DARK   = {14, 16, 24, 255};
 static SDL_Color C_PILL   = {52, 58, 82, 255};
 static SDL_Color C_KEY    = {70, 77, 104, 255};
 static SDL_Color C_CARD   = {28, 31, 46, 255};
@@ -1907,7 +1912,7 @@ static void home_info(EType t, const char **title, const char **sub, SDL_Color *
     case T_CAT_BOOKS: *title = TX(X_BOOKS);  *sub = TX(X_SUB_BOOKS);  *col = CC_BOOKS; break;
     case T_CAT_IMG: *title = IMG_T[lang]; *sub = "JPG / PNG / GIF / BMP"; *col = CC_HELP; break;
     case T_CAT_VIDEO: *title = TX(X_VIDEOS); *sub = TX(X_SUB_VIDEOS); *col = CC_VIDEO; break;
-    case T_CAT_LANG:  *title = TX(X_LANGUAGE); *sub = LNAME[lang]; *col = CC_LANG; break;
+    case T_CAT_LANG:  *title = SET_T[lang]; *sub = THEME_T[lang]; *col = CC_LANG; break;
     default:          *title = TX(X_HELP);   *sub = TX(X_SUB_HELP);   *col = CC_HELP; break;
     }
 }
@@ -1916,7 +1921,7 @@ static void draw_home(void) {
     draw_bg();
     fill_rr(20, 14, 6, 30, 3, C_ACC, 255);
     draw_text(f_big, "mediabox", 38, 10, C_TEXT, 300);
-    draw_text_right(f_small, "MP3  ·  MP4  ·  PDF", W - 24, 20, C_DIM);
+    draw_text_right(f_small, "MP3  ·  MP4  ·  PDF  ·  JPG", W - 24, 20, C_DIM);
     fill(20, 52, W - 40, 1, C_DIM, 70);
     for (int i = 0; i < nent; i++) {
         int x = 20, y = LIST_Y + i * HOME_H, w = W - 40, h = 52, on = i == sel;
@@ -1925,7 +1930,7 @@ static void draw_home(void) {
         home_info(ents[i].type, &title, &sub, &col);
         if (on) {
             fill_rr(x - 2, y - 2, w + 4, h + 4, 16, col, 255);
-            fill_rr(x, y, w, h, 14, (SDL_Color){34, 48, 80, 255}, 255);
+            fill_rr(x, y, w, h, 14, C_SEL, 255);
         } else {
             fill_rr(x, y, w, h, 14, C_CARD, 255);
         }
@@ -1936,13 +1941,12 @@ static void draw_home(void) {
         case T_CAT_BOOKS: icon_book(cx, cy, 13, C_DARK); break;
         case T_CAT_IMG: draw_text_center(f_small, "IMG", cx, cy - 12, C_DARK, 0); break;
         case T_CAT_VIDEO: icon_video(cx, cy, 15, C_DARK, col); break;
-        case T_CAT_LANG:  draw_text_center(f_small, LCODE[lang], cx, cy - 12, C_DARK, 0); break;
+        case T_CAT_LANG:  for (int d = -1; d <= 1; d++) fill_circle(cx + d * 12, cy, 4, C_DARK, 255); break;
         default:          draw_text_center(f_mid, "?", cx, cy - 15, C_DARK, 0); break;
         }
         draw_text(f_mid, title, x + 70, y + 6, C_TEXT, w - 150);
         draw_text(f_tiny, sub, x + 70, y + 35, C_DIM, w - 150);
-        if (ents[i].type == T_CAT_LANG) { char lp[16]; snprintf(lp, sizeof lp, "%s  >  %s", LCODE[lang], LCODE[(lang + 1) % L_N]); pill(x + w - 14, y + 19, lp, C_PILL, C_TEXT); }
-        else if (on) icon_play(x + w - 26, y + 30, 7, col);
+        if (on) icon_play(x + w - 26, y + 30, 7, col);
     }
     if (np_visible()) draw_now_playing_bar();
     const char *k[8] = {"A", TX(X_H_OPEN), "Y", TX(X_H_LANG), "B", TX(X_H_EXIT), "Start", TX(X_H_NOWPLAYING)};
@@ -2086,6 +2090,7 @@ static void draw_player(void) {
 
 static void draw_screen(void) {
     if (scr == S_IMG) { img_draw(); SDL_RenderPresent(R); return; }
+    if (scr == S_SET) { set_draw(); SDL_RenderPresent(R); return; }
     switch (scr) {
     case S_HOME:   draw_home(); break;
     case S_BROWSE: draw_browse(); break;
@@ -2116,6 +2121,15 @@ static void apply_theme(void) {
         {{0,0,0,0,0,0}, {255,255,255,255}, {220,220,220,255}, {255,230,0,255}, {0,70,160,255}, {20,20,20,255}, {60,60,60,255}, {90,90,90,255}},
     };
     if (theme < 0 || theme > 4) theme = 0;
+    static const SDL_Color K[5][6] = {
+        {{88,166,255,255}, {240,112,128,255}, {96,200,130,255}, {236,178,70,255}, {176,140,245,255}, {14,16,24,255}},
+        {{240,150,40,255}, {214,190,90,255}, {170,200,110,255}, {230,120,50,255}, {196,190,140,255}, {30,36,26,255}},
+        {{40,190,255,255}, {255,80,120,255}, {60,220,120,255}, {255,190,40,255}, {180,120,255,255}, {0,0,0,255}},
+        {{20,100,210,255}, {190,50,80,255}, {20,130,75,255}, {165,100,0,255}, {110,70,190,255}, {255,255,255,255}},
+        {{0,230,255,255}, {255,130,200,255}, {80,255,80,255}, {255,230,0,255}, {255,255,255,255}, {0,0,0,255}},
+    };
+    CC_MUSIC = K[theme][0]; CC_BOOKS = K[theme][1]; CC_VIDEO = K[theme][2];
+    CC_LANG = K[theme][3]; CC_HELP = K[theme][4]; C_DARK = K[theme][5];
     memcpy(bg_c, T[theme].bg, sizeof bg_c);
     C_TEXT = T[theme].text; C_DIM = T[theme].dim; C_ACC = T[theme].acc; C_SEL = T[theme].sel;
     C_CARD = T[theme].card; C_PILL = T[theme].pill; C_KEY = T[theme].key;
@@ -2199,6 +2213,32 @@ static void img_draw(void) {
     SDL_RenderCopy(R, img_tex, NULL, &d);
 }
 
+static void set_key(Key k) {
+    if (k == K_B) { scr = S_HOME; return; }
+    if (k == K_UP || k == K_DOWN) { set_row = !set_row; return; }
+    int d = k == K_LEFT ? -1 : (k == K_RIGHT || k == K_A) ? 1 : 0;
+    if (!d) return;
+    if (set_row == 0) { theme = (theme + d + 5) % 5; apply_theme(); }
+    else { lang = (Lang)((lang + d + L_N) % L_N); fonts_load(); }
+    settings_save();
+}
+static void set_draw(void) {
+    draw_bg();
+    draw_header(SET_T[lang], CC_LANG);
+    for (int i = 0; i < 2; i++) {
+        int y = 80 + i * 76, on = i == set_row;
+        if (on) fill_rr(18, y - 2, W - 36, 64, 16, C_ACC, 255);
+        fill_rr(20, y, W - 40, 60, 14, on ? C_SEL : C_CARD, 255);
+        draw_text(f_mid, i ? TX(X_LANGUAGE) : THEME_T[lang], 40, y + 16, C_TEXT, W / 2 - 60);
+        char v[64]; snprintf(v, sizeof v, "<  %s  >", i ? LNAME[lang] : THN[theme]);
+        draw_text_right(f_mid, v, W - 40, y + 16, C_TEXT);
+    }
+    const SDL_Color sw[5] = {CC_MUSIC, CC_BOOKS, CC_VIDEO, CC_LANG, CC_HELP};
+    for (int i = 0; i < 5; i++) fill_circle(W / 2 - 80 + i * 40, 260, 13, sw[i], 255);
+    const char *k[2] = {"B", TX(X_H_BACK)};
+    draw_hints(k, 1);
+}
+
 static void list_activate(void) {
     if (nent == 0) return;
     Entry *e = &ents[sel];
@@ -2207,7 +2247,7 @@ static void list_activate(void) {
     case T_CAT_MUSIC: open_category(0); break;
     case T_CAT_BOOKS: open_category(1); break;
     case T_CAT_VIDEO: open_category(2); break;
-    case T_CAT_LANG: lang_toggle(); break;
+    case T_CAT_LANG: scr = S_SET; set_row = 0; break;
     case T_CAT_IMG: open_category(3); break;
     case T_IMG: if (img_open(sel)) scr = S_IMG; break;
     case T_CAT_HELP: scr = S_HELP; break;
@@ -2222,6 +2262,7 @@ static void handle_key(Key k) {
     dirty = 1;
     if (bl_saved >= 0) { screen_set(1); return; }
     if (scr == S_IMG) { img_key(k); return; }
+    if (scr == S_SET) { set_key(k); return; }
     if (scr == S_HELP) { if (k == K_B || k == K_A || k == K_START) scr = S_HOME; return; }
     if (scr == S_READER) { reader_key(k); return; }
     if (scr == S_VIDEO) { v_key(k); return; }
